@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Penomoran Surat | Bapas Kelas II Jember</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f3f5f9;--kartu:#fff;--teks:#142033;--redup:#64748b;--garis:#e2e8f0;--navy:#0f2744;--aksen:#1d4f91;--emas:#d4af52}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1421;--kartu:#141f31;--teks:#e6ecf5;--redup:#93a3ba;--garis:#26354d;--navy:#09111e;--aksen:#3b73bd}}
+*{box-sizing:border-box}
+body{margin:0;font:14.5px/1.55 "Plus Jakarta Sans",system-ui,sans-serif;background:var(--bg);color:var(--teks)}
+.app{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+header{background:var(--navy);color:#fff;padding:24px 16px}
+header b{display:block;font-size:19px;font-weight:800}
+header small{color:var(--emas)}
+nav{display:flex;flex-direction:column;gap:6px;margin-top:28px}
+nav button{background:none;color:#cbd5e1;text-align:left}
+nav button:hover,nav button.aktif{background:#ffffff14;color:#fff;box-shadow:inset 3px 0 var(--emas)}
+main{padding:28px;width:100%;max-width:1100px;min-width:0}
+section{background:var(--kartu);border:1px solid var(--garis);border-radius:16px;padding:22px;margin-bottom:20px}
+h3{margin:0 0 14px;font-size:18px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+label{display:grid;gap:4px;color:var(--redup);font-size:13px}
+input,select,textarea{font:inherit;width:100%;padding:11px 12px;border:1px solid var(--garis);border-radius:10px;background:var(--kartu);color:var(--teks)}
+button,.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 16px;background:var(--aksen);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+form button{align-self:end}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--emas);outline-offset:2px}
+.kecil{padding:5px 10px;font-size:12px}
+a{color:var(--aksen)}a.btn{color:#fff}
+.nomor{margin-top:18px;padding:20px;border-radius:14px;background:var(--navy);color:#fff;border-left:5px solid var(--emas);font-size:1.35rem;font-weight:800;word-break:break-all}
+.tabel{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th{text-align:left;color:var(--redup);font-size:12.5px}
+th,td{padding:11px 8px;border-bottom:1px solid var(--garis);vertical-align:top}
+#toast{position:fixed;right:16px;bottom:16px;max-width:320px;background:var(--navy);color:#fff;padding:12px 18px;border-radius:12px;border:1px solid var(--emas)}
+#toast:empty{display:none}
+details{border-bottom:1px solid var(--garis);padding:10px 0}summary{cursor:pointer;font-weight:600}
+@media(max-width:760px){.app{display:block}nav{flex-direction:row;overflow-x:auto;margin-top:14px;white-space:nowrap}main{padding:14px}}
+@media print{header,form,button{display:none}.app{display:block}}
+</style>
+</head>
+<body>
+<div class="app">
+<header><b>Penomoran Surat</b><small>Bapas Kelas II Jember</small><nav id="nav"></nav></header>
+<main id="isi"></main>
+</div>
+<div id="toast" role="status"></div>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbzOyODuODE4Q5cCCtz0cDD5lgBt9i9YnH3K1Z5YIWXF_2eTOQTrFFVmUqoIdV6dOSPekQ/exec';
+let sesi = JSON.parse(sessionStorage.getItem('sesi') || 'null');
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const opsi = a => a.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+const SIFAT = [['B','B (Biasa)'],['P','P (Penting)'],['S','S (Segera)'],['R','R (Rahasia)']];
+const KK = [['','Tanpa kode keamanan'],['B','B (Biasa)'],['R','R (Rahasia)'],['T','T (Terbatas)'],['SR','SR (Sangat Rahasia)']];
+const tabel = (judul, baris) => `<div class="tabel"><table><tr>${judul.map(j => `<th>${j}</th>`).join('')}</tr>${
+  baris.map(b => `<tr>${b.map(c => `<td>${c}</td>`).join('')}</tr>`).join('') || '<tr><td>Belum ada data</td></tr>'}</table></div>`;
+
+const toast = t => { $('toast').textContent = t; clearTimeout(window.tm); window.tm = setTimeout(() => $('toast').textContent = '', 4000); };
+window.alert = toast;
+let KL = [];
+const muatKlas = async () => { KL = (await api('klasifikasi')).map(k => [k.kode, k.kode + ' - ' + k.nama]); };
+function unduh(nama, baris) {
+  const csv = baris.map(b => b.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+  a.download = nama; a.click();
+}
+
+async function api(aksi, data = {}) {
+  const r = await (await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ ...data, aksi, token: sesi?.token }) })).json();
+  if (!r.ok) {
+    if (r.pesan.startsWith('Sesi')) { alert(r.pesan); keluar(); }
+    throw new Error(r.pesan);
+  }
+  return r.data;
+}
+// Pasang handler form; tombol dikunci agar tidak terkirim dua kali
+function kirim(id, fn) {
+  $(id).onsubmit = async e => {
+    e.preventDefault();
+    const b = e.target.querySelector('button'); b.disabled = true;
+    try { await fn(Object.fromEntries(new FormData(e.target)), e.target); }
+    catch (x) { alert(x.message); }
+    b.disabled = false;
+  };
+}
+function keluar() { sessionStorage.clear(); sesi = null; mulai(); }
+
+const panduan = () => `<section><details><summary>Cara pakai</summary><ol>
+  <li>Belum punya akun? Klik "Buat akun baru", lalu tunggu persetujuan admin.</li>
+  <li>Masuk, pilih jenis surat dan klasifikasi, isi perihal.</li>
+  <li>Klik "Ambil nomor", lalu salin nomornya.</li></ol></details></section>`;
+
+function daftar() {
+  $('isi').innerHTML = `<section><h3>Buat akun baru</h3><form id="f">
+    <input name="nama" placeholder="Nama lengkap" required>
+    <input name="username" placeholder="Username (min. 4 karakter)" required>
+    <input name="password" type="password" minlength="8" placeholder="Password (min. 8)" required>
+    <button>Daftar</button></form><p><a href="#" id="balik">Kembali ke halaman masuk</a></p></section>`;
+  $('balik').onclick = e => { e.preventDefault(); mulai(); };
+  kirim('f', async d => { await api('daftar', d); mulai(); toast('Pendaftaran terkirim. Tunggu persetujuan admin.'); });
+}
+
+function mulai() {
+  const kunci = new URLSearchParams(location.search).get('d');
+  $('nav').innerHTML = '';
+  if (kunci) return disposisi(kunci);
+  if (!sesi) {
+    $('isi').innerHTML = `<section><h3>Masuk</h3><form id="f">
+      <input name="username" placeholder="Username" required>
+      <input name="password" type="password" placeholder="Password" required>
+      <button>Masuk</button></form><p style="text-align:center;color:var(--redup);font-size:12.5px;margin:18px 0 0">Developed by Tata Usaha Bapas Jember</p></section>` + panduan();
+    $('isi').querySelector('form').insertAdjacentHTML('afterend', '<p>Belum punya akun? <a href="#" id="baru">Buat akun baru</a></p>');
+    $('baru').onclick = e => { e.preventDefault(); daftar(); };
+    return kirim('f', async d => { sesi = await api('login', d); sessionStorage.setItem('sesi', JSON.stringify(sesi)); mulai(); });
+  }
+  const menu = { 'Minta nomor': minta };
+  if (sesi.role === 'admin') Object.assign(menu, { 'Surat masuk': masuk, 'Laporan': laporan, 'Klasifikasi': klasifikasi, 'Akun': akun });
+  menu['Keluar'] = keluar;
+  Object.entries(menu).forEach(([nama, fn]) => {
+    const b = document.createElement('button'); b.textContent = nama;
+    b.onclick = () => (nama !== 'Keluar' && [...$('nav').children].forEach(x => x.classList.toggle('aktif', x === b)), Promise.resolve(fn()).catch(x => alert(x.message)));
+    $('nav').append(b);
+  });
+  minta().catch(x => alert(x.message));
+}
+
+async function minta() {
+  await muatKlas();
+  $('isi').innerHTML = `<section><h3>Minta nomor surat</h3><form id="f">
+    <select name="jenis">${opsi([['BIASA','Surat biasa'],['SK','Surat Keputusan (SK)']])}</select>
+    <select name="keamanan">${opsi(KK)}</select>
+    <input name="klasifikasi" list="daftarKlas" placeholder="Klasifikasi (ketik atau pilih), mis. PK.01.02" autocomplete="off" required><datalist id="daftarKlas">${opsi(KL)}</datalist>
+    <select name="sifat">${opsi(SIFAT)}</select>
+    <input name="perihal" placeholder="Perihal" required>
+    <input name="tujuan" placeholder="Tujuan surat">
+    <label>Tanggal mundur (kosongkan jika hari ini)<input type="date" name="tanggal"></label>
+    <button>Ambil nomor</button></form><div id="hasil"></div></section>
+    <section><h3>Riwayat nomor</h3><div id="riwayat">Memuat...</div></section>`;
+  const riwayat = async () => {
+    const r = await api('riwayat');
+    $('riwayat').innerHTML = tabel(['Waktu','Nomor','Perihal','Sifat','Oleh'],
+      r.map(x => [x.waktu, x.nomor, x.perihal, x.sifat, x.username].map(esc)));
+  };
+  const f = $('f');
+  f.jenis.onchange = () => { f.keamanan.disabled = f.jenis.value === 'SK'; };
+  kirim('f', async d => {
+    const h = await api('minta', d);
+    $('hasil').innerHTML = `<p class="nomor">${esc(h.nomor)}</p>`;
+    f.perihal.value = f.tujuan.value = '';
+    await riwayat();
+  });
+  await riwayat();
+}
+
+async function masuk() {
+  await muatKlas();
+  $('isi').innerHTML = `<section><h3>Upload surat masuk</h3><form id="f">
+    <input name="nomorSurat" placeholder="Nomor surat" required>
+    <input name="pengirim" placeholder="Pengirim" required>
+    <input name="klasifikasi" list="daftarKlas" placeholder="Klasifikasi (ketik atau pilih), mis. PK.01.02" autocomplete="off" required><datalist id="daftarKlas">${opsi(KL)}</datalist>
+    <select name="sifat">${opsi(SIFAT)}</select>
+    <input name="perihal" placeholder="Perihal" required>
+    <input type="file" id="berkas" accept=".pdf,image/*" required>
+    <button>Simpan surat</button></form></section><section><h3>Surat masuk</h3><div id="list">Memuat...</div></section>`;
+  kirim('f', async d => {
+    const file = $('berkas').files[0];
+    if (file.size > 5e6) throw new Error('File maksimal 5 MB');
+    const isi = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(file); });
+    await api('upload', { ...d, file: isi, mime: file.type, namaFile: file.name });
+    await masuk();
+  });
+  const { surat, kepala } = await api('masuk');
+  $('list').innerHTML = tabel(['Surat','Perihal','Disposisi','Status','Aksi'], surat.map(s => {
+    const link = location.origin + location.pathname + '?d=' + s.kunci;
+    const pesan = `Yth. Kepala Bapas, mohon disposisi.\nDari: ${s.pengirim}\nNomor: ${s.nomorSurat}\n\nKlik untuk melihat surat dan memberi arahan:\n${link}`;
+    return [esc(s.nomorSurat) + '<br>' + esc(s.pengirim), `<a href="${esc(s.file)}" target="_blank">${esc(s.perihal)}</a>`,
+      esc(s.disposisi || 'Belum') + (s.batas ? '<br>Batas: ' + esc(s.batas) : ''),
+      `<select data-s="${esc(s.id)}">${['Belum','Diproses','Selesai'].map(v => `<option ${v === s.status ? 'selected' : ''}>${v}</option>`).join('')}</select>`,
+      `<a class="btn" target="_blank" href="https://wa.me/${esc(kepala)}?text=${encodeURIComponent(pesan)}">Kirim ke Kepala</a>`];
+  }));
+  document.querySelectorAll('[data-s]').forEach(e => e.onchange = async () => {
+    try { await api('status', { id: e.dataset.s, status: e.value }); toast('Status disimpan'); } catch (x) { toast(x.message); }
+  });
+}
+
+async function disposisi(kunci) {
+  $('isi').textContent = 'Memuat...';
+  try {
+    const { surat: s, pejabat, wa } = await api('dispoLihat', { kunci });
+    const link = location.origin + location.pathname + '?d=' + kunci;
+    const kirimWa = (no, d) => `<a class="btn" target="_blank" href="https://wa.me/${esc(no)}?text=${encodeURIComponent(`Disposisi Kepala Bapas\nSurat: ${s.nomorSurat} (${s.pengirim})\nArahan: ${d.catatan}\nBatas: ${d.batas || '-'}\nLihat surat: ${link}`)}">Kirim WhatsApp ke ${esc(d.disposisi)}</a>`;
+    $('isi').innerHTML = `<section><h3>Disposisi surat</h3>
+      <p>Dari: ${esc(s.pengirim)}<br>Nomor: ${esc(s.nomorSurat)}<br>Perihal: ${esc(s.perihal)}<br>Sifat: ${esc(s.sifat)}</p>
+      <div id="surat">Memuat file surat...</div></section><section id="arah"></section>`;
+    if (s.disposisi) {
+      $('arah').innerHTML = `<h3>Arahan untuk ${esc(s.disposisi)}</h3><p>${esc(s.catatan)}<br>Batas: ${esc(s.batas || '-')}</p>${kirimWa(wa, s)}`;
+    } else {
+      $('arah').innerHTML = `<h3>Beri arahan</h3><form id="f"><select name="pejabat">${opsi(pejabat.map(p => [p, p]))}</select>
+        <textarea name="catatan" placeholder="Instruksi atau arahan" required></textarea>
+        <label>Batas waktu<input type="date" name="batas"></label><button>Simpan arahan</button></form>`;
+      kirim('f', async d => { await api('dispoKirim', { ...d, kunci }); await disposisi(kunci); });
+    }
+    try {
+      const f = await api('dispoFile', { kunci });
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.isi), c => c.charCodeAt(0))], { type: f.mime }));
+      $('surat').innerHTML = (f.mime.startsWith('image/') ? `<img src="${url}" alt="Surat" style="max-width:100%">`
+        : `<iframe src="${url}" title="Surat" style="width:100%;height:70vh;border:0"></iframe>`)
+        + `<p><a class="btn" href="${url}" download="${esc(f.nama)}">Buka / unduh surat</a></p>`;
+    } catch (x) { $('surat').textContent = 'File gagal dimuat: ' + x.message; }
+  } catch (x) { $('isi').textContent = x.message; }
+}
+
+async function laporan() {
+  $('isi').innerHTML = `<section><h3>Laporan per klasifikasi</h3><form id="f">
+    <input name="tahun" type="number" value="${new Date().getFullYear()}"><button>Tampilkan</button></form>
+    <div id="lap"></div><p><button onclick="print()">Cetak / PDF</button> <button id="csv">Unduh Excel (CSV)</button></p></section>`;
+  const muat = async d => {
+    const h = await api('laporan', d);
+    $('csv').onclick = () => unduh('laporan-surat.csv', [['Klasifikasi','Masuk','Keluar'], ...Object.entries(h).map(([k, v]) => [k, v.masuk, v.keluar])]);
+    $('lap').innerHTML = tabel(['Klasifikasi','Masuk','Keluar','Total'],
+      Object.keys(h).sort().map(k => [esc(k), h[k].masuk, h[k].keluar, h[k].masuk + h[k].keluar]));
+  };
+  kirim('f', muat);
+  await muat({});
+}
+
+async function klasifikasi() {
+  const list = await api('klasifikasi');
+  $('isi').innerHTML = `<section><h3>Tambah klasifikasi</h3><form id="k"><input name="kode" placeholder="Kode" required><input name="nama" placeholder="Nama klasifikasi" required><button>Tambah</button></form></section>
+    <section><h3>Daftar klasifikasi</h3>${tabel(['Kode','Nama',''], list.map(k => [
+      `<input value="${esc(k.kode)}" data-lama="${esc(k.kode)}">`, `<input value="${esc(k.nama)}">`,
+      '<button class="kecil" data-aksi="ubahKlas">Simpan</button> <button class="kecil" data-aksi="hapusKlas">Hapus</button>']))}</section>`;
+  kirim('k', async d => { await api('tambahKlas', d); await klasifikasi(); });
+  document.querySelectorAll('[data-aksi]').forEach(b => b.onclick = async () => {
+    const [kode, nama] = b.closest('tr').querySelectorAll('input');
+    if (b.dataset.aksi === 'hapusKlas' && !confirm('Hapus klasifikasi ' + kode.dataset.lama + '?')) return;
+    try { await api(b.dataset.aksi, { lama: kode.dataset.lama, kode: kode.value, nama: nama.value }); await klasifikasi(); toast('Berhasil'); } catch (x) { toast(x.message); }
+  });
+}
+
+async function akun() {
+  const u = await api('users');
+  $('isi').innerHTML = `<section><h3>Tambah akun</h3><form id="f">
+    <input name="nama" placeholder="Nama pegawai" required><input name="username" placeholder="Username" required>
+    <input name="password" type="password" minlength="8" placeholder="Password (min. 8)" required>
+    <select name="role">${opsi([['pegawai','Pegawai'],['admin','Admin']])}</select><button>Tambah akun</button></form></section>
+    <section><h3>Daftar akun</h3>${tabel(['Nama','Username','Peran',''], u.map(x =>
+      [esc(x.nama), esc(x.username), esc(x.role), `<button data-u="${esc(x.username)}">Hapus</button> ${x.role === 'menunggu' ? `<button class="kecil" data-ok="${esc(x.username)}">Setujui</button> ` : ''}<button class="kecil" data-r="${esc(x.username)}">Reset password</button>`]))}</section>`;
+  document.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => {
+    try { await api('setujui', { username: b.dataset.ok }); await akun(); toast('Akun disetujui'); } catch (x) { toast(x.message); }
+  });
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = async () => {
+    const password = prompt('Password baru (min. 8 karakter) untuk ' + b.dataset.r);
+    if (!password) return;
+    try { await api('resetPassword', { username: b.dataset.r, password }); toast('Password diganti'); } catch (x) { toast(x.message); }
+  });
+  kirim('f', async d => { await api('tambahUser', d); await akun(); });
+  document.querySelectorAll('[data-u]').forEach(b => b.onclick = async () => {
+    if (!confirm('Hapus akun ' + b.dataset.u + '?')) return;
+    try { await api('hapusUser', { username: b.dataset.u }); await akun(); } catch (x) { alert(x.message); }
+  });
+}
+mulai();
+</script>
+</body>
+</html>
